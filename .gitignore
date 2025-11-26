@@ -1,0 +1,102 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+ENV/
+env/
+.venv
+
+# PyTorch
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# Jupyter
+.ipynb_checkpoints
+*.ipynb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Data
+data/coco/
+data/*/
+*.zip
+*.tar
+*.tar.gz
+
+# Checkpoints
+checkpoints/*/
+!checkpoints/.gitkeep
+
+# Logs
+logs/
+runs/
+*.log
+wandb/
+lightning_logs/
+
+# Results
+results/*/
+evaluation_results/
+*.json
+!config/*.json
+
+# Cache
+.cache/
+cache/
+*.cache
+
+# Model files (too large for git)
+*.bin
+*.h5
+*.onnx
+
+# LaTeX
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.pdf
+!paper/multimodal_report.pdf
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary
+tmp/
+temp/
+*.tmp

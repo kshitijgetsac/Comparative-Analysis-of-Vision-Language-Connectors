@@ -1,0 +1,25 @@
+# Compatible versions for multimodal LLM project
+# Install in this order!
+
+# Core numerical libraries (install first)
+numpy<2.0
+pyarrow==14.0.1
+
+# PyTorch
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+
+# Hugging Face
+transformers==4.36.0
+datasets==2.14.0
+accelerate>=0.20.0
+
+# Other dependencies
+evaluate>=0.4.0
+pillow>=9.0.0
+PyYAML>=6.0
+tensorboard>=2.11.0
+tqdm>=4.64.0
+sentencepiece>=0.1.99
+protobuf>=3.20.0

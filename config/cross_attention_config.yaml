@@ -1,0 +1,35 @@
+# Configuration for Cross-Attention Connector
+
+# Model configuration
+vision_model: "openai/clip-vit-base-patch32"
+language_model: "facebook/opt-1.3b"
+connector_type: "cross_attention"
+
+# Connector-specific kwargs
+connector_kwargs:
+  num_query_tokens: 32 # Number of learnable query tokens
+  num_heads: 8
+  dropout: 0.1
+
+# Dataset configuration
+train_subset_size: 5000
+val_subset_size: 500
+max_length: 77
+use_precomputed_features: false
+features_cache_dir: "./cache/features"
+
+# Training configuration
+num_epochs: 3
+batch_size: 4 # May need to reduce to 2 if memory is tight
+gradient_accumulation_steps: 8
+learning_rate: 0.00005 # Slightly lower LR for more complex model
+weight_decay: 0.01
+max_grad_norm: 1.0
+warmup_ratio: 0.15 # Longer warmup for cross-attention
+
+# Paths
+checkpoint_dir: "./checkpoints/cross_attention"
+log_dir: "./logs/cross_attention"
+
+# Other
+seed: 42

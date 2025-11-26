@@ -1,0 +1,33 @@
+# Base configuration for multimodal LLM training
+
+# Model configuration
+vision_model: "openai/clip-vit-base-patch32"
+language_model: "facebook/opt-1.3b"  # Adjust based on memory constraints
+connector_type: "linear"  # Will be overridden in specific configs
+
+# Connector-specific kwargs (will be passed to connector constructor)
+connector_kwargs:
+  dropout: 0.1
+
+# Dataset configuration
+train_subset_size: 5000  # Adjust based on available time/memory
+val_subset_size: 500
+max_length: 77
+use_precomputed_features: false  # Set to true after running precompute script
+features_cache_dir: "./cache/features"
+
+# Training configuration
+num_epochs: 5
+batch_size: 4  # Small batch size for MacBook Air
+gradient_accumulation_steps: 8  # Effective batch size = 4 * 8 = 32
+learning_rate: 1e-4
+weight_decay: 0.01
+max_grad_norm: 1.0
+warmup_ratio: 0.1
+
+# Paths
+checkpoint_dir: "./checkpoints/linear"
+log_dir: "./logs/linear"
+
+# Other
+seed: 42

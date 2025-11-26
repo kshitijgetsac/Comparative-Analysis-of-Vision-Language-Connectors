@@ -1,0 +1,34 @@
+# Configuration for MLP Connector
+
+# Model configuration
+vision_model: "openai/clip-vit-base-patch32"
+language_model: "facebook/opt-1.3b"
+connector_type: "mlp"
+
+# Connector-specific kwargs
+connector_kwargs:
+  hidden_dim: 1024 # Hidden dimension for MLP
+  dropout: 0.1
+
+# Dataset configuration
+train_subset_size: 5000
+val_subset_size: 500
+max_length: 77
+use_precomputed_features: false
+features_cache_dir: "./cache/features"
+
+# Training configuration
+num_epochs: 3
+batch_size: 4
+gradient_accumulation_steps: 8
+learning_rate: 0.0001
+weight_decay: 0.01
+max_grad_norm: 1.0
+warmup_ratio: 0.1
+
+# Paths
+checkpoint_dir: "./checkpoints/mlp"
+log_dir: "./logs/mlp"
+
+# Other
+seed: 42

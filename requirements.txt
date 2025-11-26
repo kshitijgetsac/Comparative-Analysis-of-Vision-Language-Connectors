@@ -1,0 +1,29 @@
+# Complete requirements for Multimodal LLM Project
+# Install with: pip install -r requirements.txt
+
+# Core numerical libraries (MUST install first)
+numpy<2.0
+pyarrow==14.0.1
+
+# PyTorch
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+
+# Hugging Face
+transformers==4.36.0
+datasets==2.14.0
+accelerate>=0.20.0
+
+# COCO dataset API
+pycocotools
+
+# Evaluation metrics
+evaluate>=0.4.0
+
+# Utilities
+pillow>=9.0.0
+PyYAML>=6.0
+tensorboard>=2.11.0
+tqdm>=4.64.0
+requests>=2.28.0

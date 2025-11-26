@@ -1,0 +1,334 @@
+"""
+Dataset handling for COCO Captions with efficient loading and preprocessing.
+"""
+
+import torch
+from torch.utils.data import Dataset, DataLoader
+from datasets import load_dataset
+from PIL import Image
+import numpy as np
+from typing import Optional, Dict, Any, List
+from transformers import CLIPImageProcessor, AutoTokenizer
+import pickle
+import os
+from pathlib import Path
+
+
+class COCOCaptionDataset(Dataset):
+    """
+    COCO Captions dataset with optional precomputed vision features.
+    """
+    
+    def __init__(
+        self,
+        split: str = "train",
+        image_processor: Optional[CLIPImageProcessor] = None,
+        tokenizer: Optional[AutoTokenizer] = None,
+        max_length: int = 77,
+        subset_size: Optional[int] = None,
+        use_precomputed_features: bool = False,
+        features_cache_dir: Optional[str] = None,
+        prompt_template: str = "A photo of",
+    ):
+        """
+        Args:
+            split: 'train' or 'validation'
+            image_processor: CLIP image processor
+            tokenizer: Language model tokenizer
+            max_length: Maximum sequence length
+            subset_size: If provided, randomly sample this many examples
+            use_precomputed_features: If True, load precomputed vision features
+            features_cache_dir: Directory containing cached features
+            prompt_template: Prefix prompt for captions
+        """
+        self.split = split
+        self.max_length = max_length
+        self.use_precomputed_features = use_precomputed_features
+        self.features_cache_dir = features_cache_dir
+        self.prompt_template = prompt_template
+        
+        # Load dataset
+        print(f"Loading COCO {split} dataset...")
+        
+        # Map split names
+        if split == "train":
+            hf_split = "train"
+        elif split == "validation":
+            hf_split = "validation" 
+        else:
+            raise ValueError(f"Unknown split: {split}")
+        
+        # Try different datasets in order of preference
+        dataset_sources = [
+            ("yerevann/coco-karpathy", hf_split, False),
+            ("nlphuji/flickr30k", hf_split, False),
+            ("detection-datasets/coco", "train" if split == "train" else "validation", False),
+        ]
+        
+        for dataset_name, dataset_split, trust_code in dataset_sources:
+            try:
+                print(f"Trying to load from {dataset_name}...")
+                self.dataset = load_dataset(
+                    dataset_name,
+                    split=dataset_split,
+                    trust_remote_code=trust_code
+                )
+                print(f"✓ Successfully loaded {len(self.dataset)} examples from {dataset_name}")
+                break
+            except Exception as e:
+                print(f"Failed to load from {dataset_name}: {e}")
+                continue
+        else:
+            # If all datasets fail
+            raise RuntimeError(
+                "Could not load any image-caption dataset. Please check your internet connection. "
+                "Tried: yerevann/coco-karpathy, nlphuji/flickr30k, detection-datasets/coco"
+            )
+        
+        # Subset if requested
+        if subset_size is not None and subset_size < len(self.dataset):
+            print(f"Creating stratified subset of {subset_size} examples...")
+            indices = self._create_stratified_subset(subset_size)
+            self.dataset = self.dataset.select(indices)
+            print(f"Subset created with {len(self.dataset)} examples")
+        
+        self.image_processor = image_processor
+        self.tokenizer = tokenizer
+        
+        # Load precomputed features if available
+        if use_precomputed_features:
+            self._load_precomputed_features()
+    
+    def _create_stratified_subset(self, subset_size: int) -> List[int]:
+        """
+        Create a stratified subset maintaining diversity.
+        For simplicity, we use random sampling here.
+        In production, you might want to use stratified sampling based on scene categories.
+        """
+        np.random.seed(42)
+        indices = np.random.choice(len(self.dataset), size=subset_size, replace=False)
+        return sorted(indices.tolist())
+    
+    def _load_precomputed_features(self):
+        """Load precomputed vision features from disk."""
+        if self.features_cache_dir is None:
+            raise ValueError("features_cache_dir must be provided when use_precomputed_features=True")
+        
+        cache_path = Path(self.features_cache_dir) / f"{self.split}_features.pkl"
+        if not cache_path.exists():
+            raise FileNotFoundError(f"Precomputed features not found at {cache_path}")
+        
+        print(f"Loading precomputed features from {cache_path}...")
+        with open(cache_path, 'rb') as f:
+            self.precomputed_features = pickle.load(f)
+        print(f"Loaded {len(self.precomputed_features)} precomputed features")
+    
+    def __len__(self) -> int:
+        return len(self.dataset)
+    
+    def __getitem__(self, idx: int) -> Dict[str, Any]:
+        """
+        Get a single example.
+        
+        Returns:
+            Dictionary containing:
+                - pixel_values: (3, 224, 224) or None if using precomputed
+                - vision_features: (num_patches, vision_dim) if precomputed
+                - input_ids: (max_length,)
+                - attention_mask: (max_length,)
+                - labels: (max_length,)
+        """
+        example = self.dataset[idx]
+        
+        # Get image - handle different field names
+        if 'image' in example:
+            image = example['image']
+        elif 'img' in example:
+            image = example['img']
+        elif 'file_name' in example:
+            # This might be a path, need to load
+            from PIL import Image as PILImage
+            image = PILImage.open(example['file_name']).convert('RGB')
+        else:
+            raise KeyError(f"Could not find image field in dataset. Available keys: {example.keys()}")
+        
+        if not isinstance(image, Image.Image):
+            image = Image.open(image).convert('RGB')
+        
+        # Get caption - handle different formats
+        caption = None
+        if 'sentences' in example:
+            # yerevann/coco-karpathy format
+            if isinstance(example['sentences'], list):
+                caption = example['sentences'][0]['raw'] if isinstance(example['sentences'][0], dict) else example['sentences'][0]
+            else:
+                caption = example['sentences']['raw'][0] if isinstance(example['sentences']['raw'], list) else example['sentences']['raw']
+        elif 'caption' in example:
+            # Simple caption format
+            caption = example['caption'] if isinstance(example['caption'], str) else example['caption'][0]
+        elif 'captions' in example:
+            caption = example['captions'][0] if isinstance(example['captions'], list) else example['captions']
+        else:
+            raise KeyError(f"Could not find caption field. Available keys: {example.keys()}")
+        
+        if caption is None:
+            raise ValueError(f"Failed to extract caption from example {idx}")
+        
+        # Process image
+        if self.use_precomputed_features:
+            vision_features = self.precomputed_features[idx]
+            pixel_values = None
+        else:
+            if self.image_processor is not None:
+                pixel_values = self.image_processor(
+                    images=image,
+                    return_tensors="pt"
+                )['pixel_values'].squeeze(0)
+            else:
+                pixel_values = None
+            vision_features = None
+        
+        # Process text
+        if self.tokenizer is not None:
+            # Format: "<prompt> <caption>"
+            text = f"{self.prompt_template} {caption}"
+            
+            # Tokenize
+            encoding = self.tokenizer(
+                text,
+                max_length=self.max_length,
+                padding="max_length",
+                truncation=True,
+                return_tensors="pt"
+            )
+            
+            input_ids = encoding['input_ids'].squeeze(0)
+            attention_mask = encoding['attention_mask'].squeeze(0)
+            
+            # Labels are same as input_ids for causal LM
+            labels = input_ids.clone()
+            # Mask padding tokens in labels
+            labels[attention_mask == 0] = -100
+        else:
+            input_ids = None
+            attention_mask = None
+            labels = None
+        
+        return {
+            'pixel_values': pixel_values,
+            'vision_features': vision_features,
+            'input_ids': input_ids,
+            'attention_mask': attention_mask,
+            'labels': labels,
+            'caption': caption
+        }
+
+
+def collate_fn(batch: List[Dict[str, Any]]) -> Dict[str, torch.Tensor]:
+    """
+    Custom collate function for DataLoader.
+    """
+    # Stack tensors
+    pixel_values = None
+    vision_features = None
+    
+    if batch[0]['pixel_values'] is not None:
+        pixel_values = torch.stack([x['pixel_values'] for x in batch])
+    
+    if batch[0]['vision_features'] is not None:
+        vision_features = torch.stack([torch.tensor(x['vision_features']) for x in batch])
+    
+    input_ids = torch.stack([x['input_ids'] for x in batch])
+    attention_mask = torch.stack([x['attention_mask'] for x in batch])
+    labels = torch.stack([x['labels'] for x in batch])
+    
+    captions = [x['caption'] for x in batch]
+    
+    return {
+        'pixel_values': pixel_values,
+        'vision_features': vision_features,
+        'input_ids': input_ids,
+        'attention_mask': attention_mask,
+        'labels': labels,
+        'captions': captions
+    }
+
+
+def create_dataloaders(
+    train_dataset: Dataset,
+    val_dataset: Dataset,
+    batch_size: int = 8,
+    num_workers: int = 0,
+) -> tuple:
+    """
+    Create train and validation dataloaders.
+    
+    Args:
+        train_dataset: Training dataset
+        val_dataset: Validation dataset
+        batch_size: Batch size
+        num_workers: Number of worker processes (keep 0 for MPS)
+        
+    Returns:
+        train_loader, val_loader
+    """
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        collate_fn=collate_fn,
+        pin_memory=False  # MPS doesn't support pin_memory
+    )
+    
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        collate_fn=collate_fn,
+        pin_memory=False
+    )
+    
+    return train_loader, val_loader
+
+
+if __name__ == "__main__":
+    # Test dataset loading
+    from transformers import CLIPImageProcessor, AutoTokenizer
+    
+    print("Testing COCO dataset loading...\n")
+    
+    # Initialize processors
+    image_processor = CLIPImageProcessor.from_pretrained("openai/clip-vit-base-patch32")
+    tokenizer = AutoTokenizer.from_pretrained("facebook/opt-125m")
+    tokenizer.pad_token = tokenizer.eos_token
+    
+    # Create small test dataset
+    dataset = COCOCaptionDataset(
+        split="train",
+        image_processor=image_processor,
+        tokenizer=tokenizer,
+        subset_size=100,
+        use_precomputed_features=False
+    )
+    
+    print(f"Dataset size: {len(dataset)}")
+    
+    # Get a sample
+    sample = dataset[0]
+    print("\nSample keys:", sample.keys())
+    if sample['pixel_values'] is not None:
+        print(f"Pixel values shape: {sample['pixel_values'].shape}")
+    print(f"Input IDs shape: {sample['input_ids'].shape}")
+    print(f"Caption: {sample['caption']}")
+    
+    # Test dataloader
+    loader = DataLoader(dataset, batch_size=4, collate_fn=collate_fn)
+    batch = next(iter(loader))
+    
+    print("\nBatch keys:", batch.keys())
+    if batch['pixel_values'] is not None:
+        print(f"Batch pixel values shape: {batch['pixel_values'].shape}")
+    print(f"Batch input IDs shape: {batch['input_ids'].shape}")
+    print(f"Number of captions: {len(batch['captions'])}")
